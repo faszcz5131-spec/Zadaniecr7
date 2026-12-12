@@ -11,6 +11,42 @@ DOMYSLNE_TOWARY = [
     ("Skaner kodów kreskowych", 349.00),
 ]
 
+WYMAGANE_KOLUMNY = [
+    "nazwa",
+    "liczba",
+    "cena_jednostkowa",
+    "wartosc_calkowita",
+    "wydane_sztuki",
+]
+
+
+def _zapewnij_kolumny(df: pd.DataFrame) -> pd.DataFrame:
+    """Uzupełnia brakujące kolumny (np. po aktualizacji wersji w sesji) i porządkuje dane."""
+    wynik = df.copy()
+    if "nazwa" not in wynik.columns:
+        wynik["nazwa"] = ""
+    if "liczba" not in wynik.columns:
+        wynik["liczba"] = 0
+    if "cena_jednostkowa" not in wynik.columns:
+        ceny_domyslne = dict(DOMYSLNE_TOWARY)
+        wynik["cena_jednostkowa"] = wynik["nazwa"].map(ceny_domyslne).fillna(10.0)
+    if "wydane_sztuki" not in wynik.columns:
+        wynik["wydane_sztuki"] = 0
+
+    wynik["nazwa"] = wynik["nazwa"].astype(str)
+    wynik["liczba"] = wynik["liczba"].astype(int)
+    wynik["cena_jednostkowa"] = wynik["cena_jednostkowa"].astype(float).round(2)
+    wynik["wydane_sztuki"] = wynik["wydane_sztuki"].astype(int)
+    wynik["wartosc_calkowita"] = (
+        wynik["liczba"] * wynik["cena_jednostkowa"]
+    ).round(2)
+
+    wynik = wynik[WYMAGANE_KOLUMNY]
+    wynik = wynik.sort_values(
+        by=["wydane_sztuki", "nazwa"], ascending=[False, True]
+    ).reset_index(drop=True)
+    return wynik
+
 
 def generuj_towary(seed: int = 42) -> pd.DataFrame:
     """Generuje powtarzalny początkowy stan magazynu z cenami, wartością i licznikiem wydań."""
@@ -29,34 +65,8 @@ def generuj_towary(seed: int = 42) -> pd.DataFrame:
             }
         )
 
-    df = pd.DataFrame(
-        dane,
-        columns=[
-            "nazwa",
-            "liczba",
-            "cena_jednostkowa",
-            "wartosc_calkowita",
-            "wydane_sztuki",
-        ],
-    )
-    return _przelicz_i_posortuj(df)
-
-
-def _przelicz_i_posortuj(df: pd.DataFrame) -> pd.DataFrame:
-    """Przelicza wartość całkowitą i sortuje towary malejąco po liczbie wydanych sztuk."""
-    wynik = df.copy()
-    wynik["nazwa"] = wynik["nazwa"].astype(str)
-    wynik["liczba"] = wynik["liczba"].astype(int)
-    wynik["cena_jednostkowa"] = wynik["cena_jednostkowa"].astype(float).round(2)
-    wynik["wydane_sztuki"] = wynik["wydane_sztuki"].astype(int)
-    wynik["wartosc_calkowita"] = (
-        wynik["liczba"] * wynik["cena_jednostkowa"]
-    ).round(2)
-
-    wynik = wynik.sort_values(
-        by=["wydane_sztuki", "nazwa"], ascending=[False, True]
-    ).reset_index(drop=True)
-    return wynik
+    df = pd.DataFrame(dane, columns=WYMAGANE_KOLUMNY)
+    return _zapewnij_kolumny(df)
 
 
 def przyjecie(
@@ -69,7 +79,7 @@ def przyjecie(
     if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
         raise ValueError("Ilość przyjęcia musi być liczbą całkowitą większą od zera.")
 
-    nowy_df = df.copy()
+    nowy_df = _zapewnij_kolumny(df)
     maska = nowy_df["nazwa"] == nazwa_czyszczona
 
     if maska.any():
@@ -77,7 +87,7 @@ def przyjecie(
         nowy_df.loc[maska, "liczba"] = aktualny_stan + n
         if cena_jednostkowa is not None and cena_jednostkowa > 0:
             nowy_df.loc[maska, "cena_jednostkowa"] = round(float(cena_jednostkowa), 2)
-        return _przelicz_i_posortuj(nowy_df)
+        return _zapewnij_kolumny(nowy_df)
 
     if cena_jednostkowa is None or cena_jednostkowa <= 0:
         raise ValueError(
@@ -94,16 +104,10 @@ def przyjecie(
                 "wydane_sztuki": 0,
             }
         ],
-        columns=[
-            "nazwa",
-            "liczba",
-            "cena_jednostkowa",
-            "wartosc_calkowita",
-            "wydane_sztuki",
-        ],
+        columns=WYMAGANE_KOLUMNY,
     )
     polaczony = pd.concat([nowy_df, nowy_wiersz], ignore_index=True)
-    return _przelicz_i_posortuj(polaczony)
+    return _zapewnij_kolumny(polaczony)
 
 
 def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
@@ -114,7 +118,7 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
     if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
         raise ValueError("Ilość wydania musi być liczbą całkowitą większą od zera.")
 
-    nowy_df = df.copy()
+    nowy_df = _zapewnij_kolumny(df)
     maska = nowy_df["nazwa"] == nazwa_czyszczona
 
     if not maska.any():
@@ -129,7 +133,7 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
     aktualne_wydania = int(nowy_df.loc[maska, "wydane_sztuki"].iloc[0])
     nowy_df.loc[maska, "liczba"] = aktualny_stan - n
     nowy_df.loc[maska, "wydane_sztuki"] = aktualne_wydania + n
-    return _przelicz_i_posortuj(nowy_df)
+    return _zapewnij_kolumny(nowy_df)
 
 
 def niskie_stany(df: pd.DataFrame, prog: int = 5) -> pd.DataFrame:
@@ -137,5 +141,6 @@ def niskie_stany(df: pd.DataFrame, prog: int = 5) -> pd.DataFrame:
     if not isinstance(prog, int) or isinstance(prog, bool) or prog < 0:
         raise ValueError("Próg niskiego stanu musi być liczbą całkowitą nieujemną.")
 
-    filtrowane = df.loc[df["liczba"] <= prog].copy()
+    uporzadkowany = _zapewnij_kolumny(df)
+    filtrowane = uporzadkowany.loc[uporzadkowany["liczba"] <= prog].copy()
     return filtrowane.reset_index(drop=True)
