@@ -1,15 +1,16 @@
 import streamlit as st
-from magazyn import generuj_towary, niskie_stany, przyjecie, wydanie
+from magazyn import _zapewnij_kolumny, generuj_towary, niskie_stany, przyjecie, wydanie
 
 st.set_page_config(page_title="Magazyn – Etap 1", layout="wide")
 st.title("System magazynowy (Etap 1 – pamięć sesji)")
 
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
+else:
+    st.session_state["towary"] = _zapewnij_kolumny(st.session_state["towary"])
 
 df_aktualny = st.session_state["towary"]
 
-# Podsumowanie wartości całego magazynu
 calkowita_wartosc = float(df_aktualny["wartosc_calkowita"].sum())
 calkowita_liczba_sztuk = int(df_aktualny["liczba"].sum())
 
